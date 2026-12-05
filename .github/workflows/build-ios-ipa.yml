@@ -1,0 +1,68 @@
+name: Build iOS IPA
+
+# Сборка iOS-архива на macOS-раннере GitHub Actions.
+# На Windows IPA собрать нельзя (нужен Xcode), поэтому компиляция
+# уходит в облако, а результат скачивается как artifact.
+#
+# По умолчанию собирается НЕподписанный IPA: его можно подписать
+# и установить на iPhone прямо с Windows через Sideloadly/AltStore
+# (бесплатный Apple ID, профиль живёт 7 дней).
+#
+# Для подписанной сборки (TestFlight/App Store) добавьте в secrets
+# репозитория сертификат и профиль и раскомментируйте шаг signing.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build-ipa:
+    name: Build IPA (macOS)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Static analysis
+        run: flutter analyze
+
+      - name: Unit tests
+        run: flutter test
+
+      - name: Build IPA (no codesign)
+        run: flutter build ipa --release --no-codesign
+
+      - name: Collect artifact
+        run: |
+          mkdir -p artifact
+          shopt -s nullglob
+          ipas=(build/ios/ipa/*.ipa)
+          if [ ${#ipas[@]} -gt 0 ]; then
+            cp "${ipas[@]}" artifact/
+          elif [ -d build/ios/iphoneos/Runner.app ]; then
+            # --no-codesign может оставить только .app — упакуем в IPA сами
+            cd build/ios/iphoneos
+            mkdir -p Payload
+            cp -R Runner.app Payload/
+            zip -qr ../../../../artifact/VibeCheck-unsigned.ipa Payload
+          else
+            echo "IPA not found" >&2
+            exit 1
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vibecheck-ios-unsigned
+          path: artifact/
+          retention-days: 14
