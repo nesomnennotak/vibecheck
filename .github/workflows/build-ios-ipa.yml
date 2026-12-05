@@ -39,26 +39,20 @@ jobs:
       - name: Unit tests
         run: flutter test
 
-      - name: Build IPA (no codesign)
-        run: flutter build ipa --release --no-codesign
+      - name: Build iOS app (no codesign)
+        # Собираем .app без подписи (CODE_SIGNING_ALLOWED=NO) — это не
+        # требует сертификатов и работает на любом macOS-раннере.
+        run: flutter build ios --release --no-codesign
 
-      - name: Collect artifact
+      - name: Package unsigned IPA
+        # Классическая раскладка IPA: Payload/Runner.app + zip.
+        # Такой IPA подписывается и ставится на iPhone через Sideloadly.
         run: |
           mkdir -p artifact
-          shopt -s nullglob
-          ipas=(build/ios/ipa/*.ipa)
-          if [ ${#ipas[@]} -gt 0 ]; then
-            cp "${ipas[@]}" artifact/
-          elif [ -d build/ios/iphoneos/Runner.app ]; then
-            # --no-codesign может оставить только .app — упакуем в IPA сами
-            cd build/ios/iphoneos
-            mkdir -p Payload
-            cp -R Runner.app Payload/
-            zip -qr ../../../../artifact/VibeCheck-unsigned.ipa Payload
-          else
-            echo "IPA not found" >&2
-            exit 1
-          fi
+          cd build/ios/iphoneos
+          mkdir -p Payload
+          cp -R Runner.app Payload/
+          zip -qr "$GITHUB_WORKSPACE/artifact/VibeCheck-unsigned.ipa" Payload
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
